@@ -3,12 +3,35 @@ import { Edit2, Plus, Trash2, X } from 'lucide-react';
 import DataTable from '../components/DataTable';
 import {
   addRecord,
+  commitBatchUpdates,
   deleteRecord,
+  fetchCollectionDocs,
   formatTimestamp,
   subscribeCollection,
   updateRecord,
   uploadImageFile,
 } from '../firebase/firestoreService';
+
+const norm = (v) => String(v || '').trim().toLowerCase();
+
+const docMatchesCat = (doc, catId, catName) => {
+  const ids = Array.isArray(doc.categoryIds) ? doc.categoryIds : [];
+  const names = Array.isArray(doc.categoryNames) ? doc.categoryNames : [];
+  const cNorm = norm(catName);
+  if (ids.includes(catId) || doc.categoryId === catId) return true;
+  if (cNorm && (norm(doc.categoryName) === cNorm || names.some((n) => norm(n) === cNorm))) return true;
+  return false;
+};
+
+const productMatchesCrop = (prod, cropId, cropName) => {
+  const cropIds = Array.isArray(prod.cropIds) ? prod.cropIds : [];
+  const crops = Array.isArray(prod.crops) ? prod.crops : [];
+  const cNorm = norm(cropName);
+  if (cropIds.includes(cropId) || prod.subCategoryId === cropId) return true;
+  if (cNorm && crops.some((c) => norm(c) === cNorm)) return true;
+  if (cNorm && String(prod.subCategoryName || '').split(',').some((p) => norm(p) === cNorm)) return true;
+  return false;
+};
 
 function SimpleModal({ title, onClose, onSubmit, children, saving }) {
   return (
@@ -39,6 +62,7 @@ function SimpleModal({ title, onClose, onSubmit, children, saving }) {
 export function CategoryPage() {
   const [categories, setCategories] = useState([]);
   const [subcategories, setSubcategories] = useState([]);
+  const [brands, setBrands] = useState([]);
   const [products, setProducts] = useState([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -51,11 +75,13 @@ export function CategoryPage() {
   useEffect(() => {
     const u1 = subscribeCollection('categories', setCategories);
     const u2 = subscribeCollection('subcategories', setSubcategories);
-    const u3 = subscribeCollection('products', setProducts);
+    const u3 = subscribeCollection('brands', setBrands);
+    const u4 = subscribeCollection('products', setProducts);
     return () => {
       u1();
       u2();
       u3();
+      u4();
     };
   }, []);
 
@@ -90,8 +116,58 @@ export function CategoryPage() {
         imageUrl,
         status: editing?.status || 'Active',
       };
-      if (editing) await updateRecord('categories', editing.id, payload);
-      else await addRecord('categories', payload);
+      if (editing) {
+        await updateRecord('categories', editing.id, payload);
+        const oldNorm = norm(editing.nameEn);
+        const newName = payload.nameEn;
+        if (oldNorm !== norm(newName)) {
+          const [subs, prods, brs] = await Promise.all([
+            fetchCollectionDocs('subcategories'),
+            fetchCollectionDocs('products'),
+            fetchCollectionDocs('brands'),
+          ]);
+          const updates = [];
+          subs.forEach((s) => {
+            if (docMatchesCat(s, editing.id, editing.nameEn)) {
+              const ids = Array.isArray(s.categoryIds) ? [...s.categoryIds] : [];
+              const names = Array.isArray(s.categoryNames) ? [...s.categoryNames] : [];
+              const idxId = ids.indexOf(editing.id);
+              const idxName = names.findIndex((n) => norm(n) === oldNorm);
+              if (idxId !== -1) names[idxId] = newName;
+              else if (idxName !== -1) {
+                names[idxName] = newName;
+                if (!ids.includes(editing.id)) ids.push(editing.id);
+              }
+              const patch = { categoryIds: ids, categoryNames: names };
+              if (s.categoryId === editing.id || norm(s.categoryName) === oldNorm) {
+                patch.categoryId = editing.id;
+                patch.categoryName = newName;
+              }
+              updates.push({ ref: s.ref, data: patch });
+            }
+          });
+          prods.forEach((p) => {
+            if (p.categoryId === editing.id || norm(p.categoryName) === oldNorm) {
+              updates.push({ ref: p.ref, data: { categoryId: editing.id, categoryName: newName } });
+            }
+          });
+          brs.forEach((b) => {
+            const ids = Array.isArray(b.categoryIds) ? [...b.categoryIds] : [];
+            const names = Array.isArray(b.categoryNames) ? [...b.categoryNames] : [];
+            const idxId = ids.indexOf(editing.id);
+            const idxName = names.findIndex((n) => norm(n) === oldNorm);
+            if (idxId !== -1 || idxName !== -1) {
+              if (idxId !== -1) names[idxId] = newName;
+              else if (idxName !== -1) {
+                names[idxName] = newName;
+                if (!ids.includes(editing.id)) ids.push(editing.id);
+              }
+              updates.push({ ref: b.ref, data: { categoryIds: ids, categoryNames: names } });
+            }
+          });
+          await commitBatchUpdates(updates);
+        }
+      } else await addRecord('categories', payload);
       setModalOpen(false);
     } finally {
       setSaving(false);
@@ -116,9 +192,14 @@ export function CategoryPage() {
         ),
     },
     {
-      header: 'SubCategory',
+      header: 'Crops',
       searchable: false,
-      render: (r) => subcategories.filter((s) => s.categoryName === r.nameEn || s.categoryId === r.id).length,
+      render: (r) => subcategories.filter((s) => docMatchesCat(s, r.id, r.nameEn)).length,
+    },
+    {
+      header: 'Brands',
+      searchable: false,
+      render: (r) => brands.filter((b) => docMatchesCat(b, r.id, r.nameEn)).length,
     },
     {
       header: 'Products',
@@ -153,7 +234,16 @@ export function CategoryPage() {
           </button>
           <button
             className="btn-icon"
-            onClick={() => window.confirm(`Delete "${r.nameEn}"?`) && deleteRecord('categories', r.id)}
+            onClick={() => {
+              const linkedSubs = subcategories.filter((s) => docMatchesCat(s, r.id, r.nameEn));
+              const linkedBrands = brands.filter((b) => docMatchesCat(b, r.id, r.nameEn));
+              const linkedProds = products.filter((p) => p.categoryId === r.id || norm(p.categoryName) === norm(r.nameEn));
+              if (linkedSubs.length || linkedBrands.length || linkedProds.length) {
+                alert(`Cannot delete "${r.nameEn}": linked to ${linkedSubs.length} crop(s), ${linkedBrands.length} brand(s), and ${linkedProds.length} product(s). Delete or reassign them first.`);
+                return;
+              }
+              if (window.confirm(`Delete "${r.nameEn}"?`)) deleteRecord('categories', r.id);
+            }}
           >
             <Trash2 size={14} color="#dc2626" />
           </button>
@@ -214,7 +304,7 @@ export function SubCategoryPage() {
   const [products, setProducts] = useState([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
-  const [categoryId, setCategoryId] = useState('');
+  const [selectedCatIds, setSelectedCatIds] = useState([]);
   const [nameEn, setNameEn] = useState('');
   const [nameHi, setNameHi] = useState('');
   const [imageFile, setImageFile] = useState(null);
@@ -233,7 +323,7 @@ export function SubCategoryPage() {
 
   const openAdd = () => {
     setEditing(null);
-    setCategoryId(categories[0]?.id || '');
+    setSelectedCatIds(categories[0]?.id ? [categories[0].id] : []);
     setNameEn('');
     setNameHi('');
     setImageFile(null);
@@ -242,30 +332,74 @@ export function SubCategoryPage() {
 
   const openEdit = (row) => {
     setEditing(row);
-    setCategoryId(row.categoryId || '');
+    const ids = Array.isArray(row.categoryIds) ? [...row.categoryIds] : [];
+    if (row.categoryId && !ids.includes(row.categoryId)) ids.unshift(row.categoryId);
+    if (!ids.length && row.categoryName) {
+      const match = categories.find((c) => norm(c.nameEn) === norm(row.categoryName));
+      if (match) ids.push(match.id);
+    }
+    setSelectedCatIds(ids);
     setNameEn(row.nameEn || '');
     setNameHi(row.nameHi || '');
     setImageFile(null);
     setModalOpen(true);
   };
 
+  const toggleCat = (id) => {
+    setSelectedCatIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
   const handleSave = async (e) => {
     e.preventDefault();
+    if (categories.length && !selectedCatIds.length) {
+      alert('Please select at least one Linked Category.');
+      return;
+    }
     setSaving(true);
     try {
       let imageUrl = editing?.imageUrl || '';
       if (imageFile) imageUrl = await uploadImageFile(imageFile, 'subcategories');
-      const cat = categories.find((c) => c.id === categoryId);
+      const catNames = selectedCatIds
+        .map((id) => categories.find((c) => c.id === id)?.nameEn || '')
+        .filter(Boolean);
       const payload = {
-        categoryId,
-        categoryName: cat?.nameEn || editing?.categoryName || '',
+        categoryId: selectedCatIds[0] || '',
+        categoryName: catNames[0] || editing?.categoryName || '',
+        categoryIds: selectedCatIds,
+        categoryNames: catNames,
         nameEn: nameEn.trim(),
         nameHi: nameHi.trim() || nameEn.trim(),
         imageUrl,
         status: editing?.status || 'Active',
       };
-      if (editing) await updateRecord('subcategories', editing.id, payload);
-      else await addRecord('subcategories', payload);
+      if (editing) {
+        await updateRecord('subcategories', editing.id, payload);
+        const oldNorm = norm(editing.nameEn);
+        const prods = await fetchCollectionDocs('products');
+        const updates = prods
+          .filter((p) => productMatchesCrop(p, editing.id, editing.nameEn))
+          .map((p) => {
+            const cropIds = Array.isArray(p.cropIds) ? [...p.cropIds] : [];
+            const crops = Array.isArray(p.crops) ? [...p.crops] : [];
+            const idxId = cropIds.indexOf(editing.id);
+            const idxName = crops.findIndex((c) => norm(c) === oldNorm);
+            if (idxId !== -1) crops[idxId] = payload.nameEn;
+            else if (idxName !== -1) {
+              crops[idxName] = payload.nameEn;
+              if (!cropIds.includes(editing.id)) cropIds.push(editing.id);
+            }
+            return {
+              ref: p.ref,
+              data: {
+                cropIds,
+                crops,
+                subCategoryId: p.subCategoryId === editing.id || norm(p.subCategoryName) === oldNorm ? editing.id : (p.subCategoryId || editing.id),
+                subCategoryName: crops.length ? crops.join(', ') : payload.nameEn,
+              },
+            };
+          });
+        await commitBatchUpdates(updates);
+      } else await addRecord('subcategories', payload);
       setModalOpen(false);
     } finally {
       setSaving(false);
@@ -274,9 +408,12 @@ export function SubCategoryPage() {
 
   const columns = [
     { header: 'S.No', searchable: false, render: (_, i) => i + 1 },
-    { header: 'Category', accessor: 'categoryName' },
-    { header: 'Name (EN)', accessor: 'nameEn', render: (r) => <strong>{r.nameEn}</strong> },
-    { header: 'Name (HI)', accessor: 'nameHi' },
+    {
+      header: 'Linked Categories',
+      accessor: (r) => (Array.isArray(r.categoryNames) && r.categoryNames.length ? r.categoryNames.join(', ') : r.categoryName || '-'),
+    },
+    { header: 'Crop Name (EN)', accessor: 'nameEn', render: (r) => <strong>{r.nameEn}</strong> },
+    { header: 'Crop Name (HI)', accessor: 'nameHi' },
     {
       header: 'Image',
       searchable: false,
@@ -290,7 +427,7 @@ export function SubCategoryPage() {
     {
       header: 'Products',
       searchable: false,
-      render: (r) => products.filter((p) => p.subCategoryName === r.nameEn || p.subCategoryId === r.id).length,
+      render: (r) => products.filter((p) => productMatchesCrop(p, r.id, r.nameEn)).length,
     },
     {
       header: 'Status',
@@ -320,7 +457,14 @@ export function SubCategoryPage() {
           </button>
           <button
             className="btn-icon"
-            onClick={() => window.confirm(`Delete "${r.nameEn}"?`) && deleteRecord('subcategories', r.id)}
+            onClick={() => {
+              const linkedProds = products.filter((p) => productMatchesCrop(p, r.id, r.nameEn));
+              if (linkedProds.length) {
+                alert(`Cannot delete "${r.nameEn}": linked to ${linkedProds.length} product(s). Delete or reassign them first.`);
+                return;
+              }
+              if (window.confirm(`Delete "${r.nameEn}"?`)) deleteRecord('subcategories', r.id);
+            }}
           >
             <Trash2 size={14} color="#dc2626" />
           </button>
@@ -332,14 +476,14 @@ export function SubCategoryPage() {
   return (
     <div>
       <div className="page-title-row">
-        <h1 className="page-title">Sub Category</h1>
-        <div className="breadcrumb-text">Dashboard / SubCategory</div>
+        <h1 className="page-title">Crops (SubCategory)</h1>
+        <div className="breadcrumb-text">Dashboard / Crops</div>
       </div>
       <div className="dash-card">
         <div className="dash-card-header">
-          <h3 className="dash-card-title">Sub Category</h3>
+          <h3 className="dash-card-title">Crops (Linked to Categories)</h3>
           <button className="btn btn-primary" onClick={openAdd}>
-            <Plus size={15} /> Add New +
+            <Plus size={15} /> Add Crop +
           </button>
         </div>
         <div className="dash-card-body">
@@ -348,28 +492,28 @@ export function SubCategoryPage() {
       </div>
       {modalOpen && (
         <SimpleModal
-          title={editing ? 'Edit Sub Category' : 'Add Sub Category'}
+          title={editing ? 'Edit Crop' : 'Add Crop'}
           onClose={() => setModalOpen(false)}
           onSubmit={handleSave}
           saving={saving}
         >
           <div className="form-group">
-            <label className="form-label">Parent Category *</label>
-            <select className="form-control" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} required>
-              <option value="">Select Parent Category</option>
+            <label className="form-label">Linked Categories *</label>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, padding: 8, border: '1px solid #cbd5e1', borderRadius: 8 }}>
               {categories.map((c) => (
-                <option key={c.id} value={c.id}>
+                <label key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12.5, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={selectedCatIds.includes(c.id)} onChange={() => toggleCat(c.id)} />
                   {c.nameEn}
-                </option>
+                </label>
               ))}
-            </select>
+            </div>
           </div>
           <div className="form-group">
-            <label className="form-label">Sub Category Name (EN) *</label>
+            <label className="form-label">Crop Name (EN) *</label>
             <input className="form-control" value={nameEn} onChange={(e) => setNameEn(e.target.value)} required />
           </div>
           <div className="form-group">
-            <label className="form-label">Sub Category Name (HI)</label>
+            <label className="form-label">Crop Name (HI)</label>
             <input className="form-control" value={nameHi} onChange={(e) => setNameHi(e.target.value)} />
           </div>
           <div className="form-group">
@@ -384,9 +528,11 @@ export function SubCategoryPage() {
 
 export function BrandsPage() {
   const [brands, setBrands] = useState([]);
+  const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [selectedCatIds, setSelectedCatIds] = useState([]);
   const [nameEn, setNameEn] = useState('');
   const [nameHi, setNameHi] = useState('');
   const [imageFile, setImageFile] = useState(null);
@@ -394,27 +540,51 @@ export function BrandsPage() {
 
   useEffect(() => {
     const u1 = subscribeCollection('brands', setBrands);
-    const u2 = subscribeCollection('products', setProducts);
+    const u2 = subscribeCollection('categories', setCategories);
+    const u3 = subscribeCollection('products', setProducts);
     return () => {
       u1();
       u2();
+      u3();
     };
   }, []);
 
+  const toggleCat = (id) => {
+    setSelectedCatIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
   const handleSave = async (e) => {
     e.preventDefault();
+    if (categories.length && !selectedCatIds.length) {
+      alert('Please select at least one Linked Category.');
+      return;
+    }
     setSaving(true);
     try {
       let imageUrl = editing?.imageUrl || '';
       if (imageFile) imageUrl = await uploadImageFile(imageFile, 'brands');
+      const catNames = selectedCatIds
+        .map((id) => categories.find((c) => c.id === id)?.nameEn || '')
+        .filter(Boolean);
       const payload = {
         nameEn: nameEn.trim(),
         nameHi: nameHi.trim() || nameEn.trim(),
+        categoryIds: selectedCatIds,
+        categoryNames: catNames,
         imageUrl,
         status: editing?.status || 'Active',
       };
-      if (editing) await updateRecord('brands', editing.id, payload);
-      else await addRecord('brands', payload);
+      if (editing) {
+        await updateRecord('brands', editing.id, payload);
+        const oldNorm = norm(editing.nameEn);
+        if (oldNorm !== norm(payload.nameEn)) {
+          const prods = await fetchCollectionDocs('products');
+          const updates = prods
+            .filter((p) => p.brandId === editing.id || norm(p.brandName) === oldNorm)
+            .map((p) => ({ ref: p.ref, data: { brandId: editing.id, brandName: payload.nameEn } }));
+          await commitBatchUpdates(updates);
+        }
+      } else await addRecord('brands', payload);
       setModalOpen(false);
     } finally {
       setSaving(false);
@@ -425,6 +595,10 @@ export function BrandsPage() {
     { header: 'S.No', searchable: false, render: (_, i) => i + 1 },
     { header: 'Name (EN)', accessor: 'nameEn', render: (r) => <strong>{r.nameEn}</strong> },
     { header: 'नाम (हिन्दी)', accessor: 'nameHi' },
+    {
+      header: 'Linked Categories',
+      accessor: (r) => (Array.isArray(r.categoryNames) && r.categoryNames.length ? r.categoryNames.join(', ') : 'All'),
+    },
     {
       header: 'Image',
       searchable: false,
@@ -467,6 +641,7 @@ export function BrandsPage() {
             className="btn-icon"
             onClick={() => {
               setEditing(r);
+              setSelectedCatIds(Array.isArray(r.categoryIds) ? [...r.categoryIds] : []);
               setNameEn(r.nameEn || '');
               setNameHi(r.nameHi || '');
               setImageFile(null);
@@ -477,7 +652,14 @@ export function BrandsPage() {
           </button>
           <button
             className="btn-icon"
-            onClick={() => window.confirm(`Delete "${r.nameEn}"?`) && deleteRecord('brands', r.id)}
+            onClick={() => {
+              const linkedProds = products.filter((p) => p.brandId === r.id || norm(p.brandName) === norm(r.nameEn));
+              if (linkedProds.length) {
+                alert(`Cannot delete "${r.nameEn}": linked to ${linkedProds.length} product(s). Delete or reassign them first.`);
+                return;
+              }
+              if (window.confirm(`Delete "${r.nameEn}"?`)) deleteRecord('brands', r.id);
+            }}
           >
             <Trash2 size={14} color="#dc2626" />
           </button>
@@ -499,6 +681,7 @@ export function BrandsPage() {
             className="btn btn-primary"
             onClick={() => {
               setEditing(null);
+              setSelectedCatIds(categories[0]?.id ? [categories[0].id] : []);
               setNameEn('');
               setNameHi('');
               setImageFile(null);
@@ -526,6 +709,17 @@ export function BrandsPage() {
           <div className="form-group">
             <label className="form-label">Brand Name (HI)</label>
             <input className="form-control" value={nameHi} onChange={(e) => setNameHi(e.target.value)} />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Linked Categories *</label>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, padding: 8, border: '1px solid #cbd5e1', borderRadius: 8 }}>
+              {categories.map((c) => (
+                <label key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12.5, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={selectedCatIds.includes(c.id)} onChange={() => toggleCat(c.id)} />
+                  {c.nameEn}
+                </label>
+              ))}
+            </div>
           </div>
           <div className="form-group">
             <label className="form-label">Brand Image</label>
@@ -558,8 +752,22 @@ export function TaxCategoryPage() {
         taxPercent: Number(taxPercent || 0),
         status: editing?.status || 'Active',
       };
-      if (editing) await updateRecord('taxCategories', editing.id, payload);
-      else await addRecord('taxCategories', payload);
+      if (editing) {
+        await updateRecord('taxCategories', editing.id, payload);
+        const oldNorm = norm(editing.name);
+        const prods = await fetchCollectionDocs('products');
+        const updates = prods
+          .filter((p) => p.taxCategoryId === editing.id || norm(p.taxCategoryName) === oldNorm)
+          .map((p) => ({
+            ref: p.ref,
+            data: {
+              taxCategoryId: editing.id,
+              taxCategoryName: payload.name,
+              taxPercent: payload.taxPercent,
+            },
+          }));
+        await commitBatchUpdates(updates);
+      } else await addRecord('taxCategories', payload);
       setModalOpen(false);
     } finally {
       setSaving(false);

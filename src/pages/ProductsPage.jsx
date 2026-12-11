@@ -28,14 +28,12 @@ export function ProductsListPage() {
       render: (r) => <span className="status-pill status-info">{r.categoryName || '-'}</span>,
     },
     {
-      header: 'SubCategory',
+      header: 'Crop',
       accessor: 'subCategoryName',
-      render: (r) =>
-        r.subCategoryName && r.subCategoryName !== '-' ? (
-          <span className="status-pill status-danger">{r.subCategoryName}</span>
-        ) : (
-          '-'
-        ),
+      render: (r) => {
+        const label = Array.isArray(r.crops) && r.crops.length ? r.crops.join(', ') : r.subCategoryName;
+        return label && label !== '-' ? <span className="status-pill status-danger">{label}</span> : '-';
+      },
     },
     {
       header: 'Brand',
@@ -175,7 +173,7 @@ export function ProductFormPage() {
   const [taxes, setTaxes] = useState([]);
 
   const [categoryId, setCategoryId] = useState('');
-  const [subCategoryId, setSubCategoryId] = useState('');
+  const [selectedCropIds, setSelectedCropIds] = useState([]);
   const [brandId, setBrandId] = useState('');
   const [taxCategoryId, setTaxCategoryId] = useState('');
   const [productCode, setProductCode] = useState('');
@@ -184,6 +182,7 @@ export function ProductFormPage() {
   const [nameHi, setNameHi] = useState('');
   const [manufacturer, setManufacturer] = useState('');
   const [rewardAmount, setRewardAmount] = useState('');
+  const [seoTitle, setSeoTitle] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [imageFile, setImageFile] = useState(null);
   const [isTopPick, setIsTopPick] = useState(false);
@@ -213,7 +212,9 @@ export function ProductFormPage() {
       if (snap.exists()) {
         const d = snap.data();
         setCategoryId(d.categoryId || '');
-        setSubCategoryId(d.subCategoryId || '');
+        const cropIds = Array.isArray(d.cropIds) ? [...d.cropIds] : [];
+        if (d.subCategoryId && !cropIds.includes(d.subCategoryId)) cropIds.push(d.subCategoryId);
+        setSelectedCropIds(cropIds);
         setBrandId(d.brandId || '');
         setTaxCategoryId(d.taxCategoryId || '');
         setProductCode(d.productCode || '');
@@ -222,6 +223,7 @@ export function ProductFormPage() {
         setNameHi(d.nameHi || '');
         setManufacturer(d.manufacturer || '');
         setRewardAmount(String(d.rewardAmount ?? ''));
+        setSeoTitle(d.seoTitle || '');
         setImageUrl(d.imageUrl || '');
         setIsTopPick(Boolean(d.isTopPick));
         setIsLatest(Boolean(d.isLatest));
@@ -232,15 +234,33 @@ export function ProductFormPage() {
     });
   }, [id, isEdit]);
 
-  const filteredSubs = subcategories.filter((s) => !categoryId || s.categoryId === categoryId);
+  const selectedCatName = categories.find((c) => c.id === categoryId)?.nameEn || '';
+  const norm = (v) => String(v || '').trim().toLowerCase();
+  const docMatchesCategory = (doc) => {
+    if (!categoryId) return true;
+    const ids = Array.isArray(doc.categoryIds) ? doc.categoryIds : [];
+    const names = Array.isArray(doc.categoryNames) ? doc.categoryNames : [];
+    if (!ids.length && !names.length && !doc.categoryId && !doc.categoryName) return true;
+    return (
+      ids.includes(categoryId) ||
+      doc.categoryId === categoryId ||
+      (selectedCatName && (norm(doc.categoryName) === norm(selectedCatName) || names.some((n) => norm(n) === norm(selectedCatName))))
+    );
+  };
+  const filteredSubs = subcategories.filter(docMatchesCategory);
+  const filteredBrands = brands.filter(docMatchesCategory);
+
+  const toggleCrop = (cropId) => {
+    setSelectedCropIds((prev) => (prev.includes(cropId) ? prev.filter((x) => x !== cropId) : [...prev, cropId]));
+  };
 
   const updateVariant = (idx, field, value) => {
     setVariants((prev) => prev.map((v, i) => (i === idx ? { ...v, [field]: value } : v)));
   };
 
   const handleSave = async (statusValue) => {
-    if (!nameEn.trim() || !categoryId) {
-      alert('Category and Product Name (EN) are required.');
+    if (!nameEn.trim() || !categoryId || !brandId || !taxCategoryId) {
+      alert('Category, Brand, Tax Category, and Product Name (EN) are required.');
       return;
     }
     setSaving(true);
@@ -249,15 +269,19 @@ export function ProductFormPage() {
       if (imageFile) finalImg = await uploadImageFile(imageFile, 'products');
 
       const cat = categories.find((c) => c.id === categoryId);
-      const sub = subcategories.find((s) => s.id === subCategoryId);
+      const selectedCrops = subcategories.filter((s) => selectedCropIds.includes(s.id));
+      const cropIdsPayload = selectedCrops.map((s) => s.id);
+      const cropNamesPayload = selectedCrops.map((s) => s.nameEn);
       const br = brands.find((b) => b.id === brandId);
       const tx = taxes.find((t) => t.id === taxCategoryId);
 
       const payload = {
         categoryId,
         categoryName: cat?.nameEn || '',
-        subCategoryId,
-        subCategoryName: sub?.nameEn || '-',
+        subCategoryId: cropIdsPayload[0] || '',
+        subCategoryName: cropNamesPayload.length ? cropNamesPayload.join(', ') : '-',
+        cropIds: cropIdsPayload,
+        crops: cropNamesPayload,
         brandId,
         brandName: br?.nameEn || '-',
         taxCategoryId,
@@ -267,6 +291,7 @@ export function ProductFormPage() {
         gstInclude,
         nameEn: nameEn.trim(),
         nameHi: nameHi.trim() || nameEn.trim(),
+        seoTitle: seoTitle.trim(),
         manufacturer: manufacturer.trim(),
         rewardAmount: Number(rewardAmount || 0),
         imageUrl: finalImg,
@@ -335,7 +360,16 @@ export function ProductFormPage() {
           <div className="filter-grid">
             <div className="form-group">
               <label className="form-label">Category *</label>
-              <select className="form-control" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+              <select
+                className="form-control"
+                value={categoryId}
+                onChange={(e) => {
+                  const nextCatId = e.target.value;
+                  setCategoryId(nextCatId);
+                  setSelectedCropIds([]);
+                  setBrandId('');
+                }}
+              >
                 <option value="">Select Category</option>
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>{c.nameEn}</option>
@@ -343,22 +377,24 @@ export function ProductFormPage() {
               </select>
             </div>
             <div className="form-group">
-              <label className="form-label">Sub Category</label>
-              <select className="form-control" value={subCategoryId} onChange={(e) => setSubCategoryId(e.target.value)}>
-                <option value="">Select Sub Category</option>
-                {filteredSubs.map((s) => (
-                  <option key={s.id} value={s.id}>{s.nameEn}</option>
+              <label className="form-label">Brand *</label>
+              <select className="form-control" value={brandId} onChange={(e) => setBrandId(e.target.value)}>
+                <option value="">Select Brand</option>
+                {(filteredBrands.length ? filteredBrands : brands).map((b) => (
+                  <option key={b.id} value={b.id}>{b.nameEn}</option>
                 ))}
               </select>
             </div>
             <div className="form-group">
-              <label className="form-label">Brand *</label>
-              <select className="form-control" value={brandId} onChange={(e) => setBrandId(e.target.value)}>
-                <option value="">Select Brand</option>
-                {brands.map((b) => (
-                  <option key={b.id} value={b.id}>{b.nameEn}</option>
+              <label className="form-label">Crops (SubCategory)</label>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: 8, border: '1px solid #cbd5e1', borderRadius: 8, maxHeight: 110, overflowY: 'auto' }}>
+                {(filteredSubs.length ? filteredSubs : subcategories).map((s) => (
+                  <label key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={selectedCropIds.includes(s.id)} onChange={() => toggleCrop(s.id)} />
+                    {s.nameEn}
+                  </label>
                 ))}
-              </select>
+              </div>
             </div>
             <div className="form-group">
               <label className="form-label">Tax Category *</label>

@@ -463,6 +463,49 @@ export function WabCrmPage() {
   );
 }
 
+export function ComplaintsPage() {
+  const [complaints, setComplaints] = useState([]);
+  useEffect(() => subscribeCollection('complaints', setComplaints), []);
+
+  const columns = [
+    { header: 'S.No', searchable: false, render: (_, i) => i + 1 },
+    { header: 'Subject', accessor: 'subject', render: (r) => <strong>{r.subject || '-'}</strong> },
+    { header: 'Message', accessor: 'message' },
+    { header: 'User ID', accessor: 'userId' },
+    {
+      header: 'Status',
+      searchable: false,
+      render: (r) => (
+        <select
+          className="form-control"
+          style={{ minWidth: 130, padding: '4px 8px', fontSize: 12 }}
+          value={r.status || 'Open'}
+          onChange={(e) => updateRecord('complaints', r.id, { status: e.target.value })}
+        >
+          <option value="Open">Open</option>
+          <option value="In Progress">In Progress</option>
+          <option value="Resolved">Resolved</option>
+        </select>
+      ),
+    },
+    { header: 'Created At', searchable: false, render: (r) => formatTimestamp(r.createdAt) },
+  ];
+
+  return (
+    <div>
+      <div className="page-title-row">
+        <h1 className="page-title">Customer Complaints</h1>
+        <div className="breadcrumb-text">Dashboard / Complaints</div>
+      </div>
+      <div className="dash-card">
+        <div className="dash-card-body">
+          <DataTable columns={columns} data={complaints} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function WabContactImportPage() {
   const [contacts, setContacts] = useState([]);
   const [name, setName] = useState('');

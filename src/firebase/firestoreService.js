@@ -4,11 +4,13 @@ import {
   updateDoc,
   deleteDoc,
   doc,
+  getDocs,
   onSnapshot,
   query,
   orderBy,
   serverTimestamp,
   setDoc,
+  writeBatch,
 } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { db, storage } from './config';
@@ -64,6 +66,22 @@ export async function updateRecord(collectionName, id, data) {
 
 export async function deleteRecord(collectionName, id) {
   return deleteDoc(doc(db, collectionName, id));
+}
+
+export async function commitBatchUpdates(updates) {
+  if (!updates.length) return;
+  for (let i = 0; i < updates.length; i += 450) {
+    const batch = writeBatch(db);
+    updates.slice(i, i + 450).forEach(({ ref, data }) => {
+      batch.set(ref, { ...data, updatedAt: serverTimestamp() }, { merge: true });
+    });
+    await batch.commit();
+  }
+}
+
+export async function fetchCollectionDocs(collectionName) {
+  const snap = await getDocs(collection(db, collectionName));
+  return snap.docs.map((d) => ({ id: d.id, ref: d.ref, ...d.data() }));
 }
 
 export async function uploadImageFile(file, folder = 'uploads') {

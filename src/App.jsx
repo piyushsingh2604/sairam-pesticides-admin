@@ -38,6 +38,7 @@ import {
   UserReportPage,
 } from './pages/FinanceCreditPages';
 import {
+  ComplaintsPage,
   CreateDispatchManagerPage,
   CreateNotificationPage,
   CreateScheduledNotificationPage,
@@ -122,6 +123,7 @@ export default function App() {
             <Route path="/products" element={<PermissionRoute screenKey="products"><ProductsListPage /></PermissionRoute>} />
             <Route path="/products/add" element={<PermissionRoute screenKey="products"><ProductFormPage /></PermissionRoute>} />
             <Route path="/products/edit/:id" element={<PermissionRoute screenKey="products"><ProductFormPage /></PermissionRoute>} />
+            <Route path="/complaints" element={<PermissionRoute screenKey="complaints"><ComplaintsPage /></PermissionRoute>} />
 
             <Route path="/push-notifications" element={<PermissionRoute screenKey="scheduled_notifications"><ScheduledNotificationsPage /></PermissionRoute>} />
             <Route path="/push-notifications/create" element={<PermissionRoute screenKey="scheduled_notifications"><CreateScheduledNotificationPage /></PermissionRoute>} />

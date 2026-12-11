@@ -97,7 +97,7 @@ export function AuthProvider({ children }) {
 
   const hasPermission = (screenKey) => {
     if (!staffProfile || !isActive) return false;
-    return permissions.includes(screenKey);
+    return staffProfile.role === 'Admin' || permissions.includes(screenKey);
   };
 
   const firstPermittedPath = () => {
