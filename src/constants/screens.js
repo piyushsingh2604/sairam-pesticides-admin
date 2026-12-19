@@ -1,26 +1,17 @@
 export const SCREEN_SECTIONS = [
   { id: 'main', label: null },
-  { id: 'credit', label: 'CREDIT TRANSACTION' },
   { id: 'reports', label: 'REPORTS' },
 ];
 
 export const ALL_SCREENS = [
   { key: 'home', label: 'Home (Dashboard)', sidebarLabel: 'Dashboard', path: '/home', section: 'main', icon: 'LayoutDashboard' },
   { key: 'users', label: 'Users Management', sidebarLabel: 'Users', path: '/users', section: 'main', icon: 'Users' },
-  { key: 'credit_users', label: 'Credit Users', sidebarLabel: 'Credit Users', path: '/users/credit-users', section: 'main', icon: 'UserCheck' },
   { key: 'orders', label: 'Order Management', sidebarLabel: 'Order Management', path: '/orders', section: 'main', icon: 'ShoppingBag', showPendingBadge: true },
-  { key: 'bigship', label: 'BigShip Serviceability', sidebarLabel: 'BigShip Serviceability', path: '/orders/bigship/serviceability', section: 'main', icon: 'Truck' },
-  { key: 'draft_orders', label: 'Order Draft', sidebarLabel: 'Order Draft', path: '/draft-orders', section: 'main', icon: 'FileText' },
   { key: 'payments', label: 'Payment Transactions', sidebarLabel: 'Payment Transactions', path: '/payment', section: 'main', icon: 'CreditCard' },
   { key: 'razorpay_orders', label: 'Razorpay Orders', sidebarLabel: 'Razorpay Orders', path: '/razorpay/orders', section: 'main', icon: 'IndianRupee' },
-  { key: 'cart', label: 'Cart Management', sidebarLabel: 'Cart Management', path: '/cart', section: 'main', icon: 'ShoppingCart' },
-
-  { key: 'credit_orders', label: 'Credit Orders', sidebarLabel: 'Credit Orders', path: '/credit-orders', section: 'credit', icon: 'Receipt' },
-  { key: 'credit_overdue', label: 'Credit Overdue Payments', sidebarLabel: 'Credit Overdue Payments', path: '/credit-overdue', section: 'credit', icon: 'Clock' },
-  { key: 'credit_payments', label: 'Credit Payments Paid', sidebarLabel: 'Credit Payments Paid', path: '/credit-payments', section: 'credit', icon: 'CheckCircle2' },
+  { key: 'cart', label: 'Customer Cart Management', sidebarLabel: 'Customer Cart Management', path: '/cart', section: 'main', icon: 'ShoppingCart' },
 
   { key: 'reports', label: 'Reports', sidebarLabel: 'Reports', path: '/reports', section: 'reports', icon: 'BarChart3' },
-  { key: 'ledger', label: 'Ledger / Khatabook', sidebarLabel: 'Ledger/Khatabook', path: '/ledger', section: 'reports', icon: 'BookOpen' },
   { key: 'banners', label: 'Banners', sidebarLabel: 'Banners', path: '/banners', section: 'reports', icon: 'Image' },
   { key: 'brands', label: 'Brands Management', sidebarLabel: 'Brands', path: '/brands', section: 'reports', icon: 'Award' },
   { key: 'category', label: 'Category Management', sidebarLabel: 'Category', path: '/category', section: 'reports', icon: 'Grid' },

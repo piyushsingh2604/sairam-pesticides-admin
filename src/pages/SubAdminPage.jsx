@@ -5,6 +5,7 @@ import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { Edit2, Plus, Trash2, Upload } from 'lucide-react';
 import DataTable from '../components/DataTable';
 import { ALL_SCREENS, ALL_SCREEN_KEYS } from '../constants/screens';
+import { resolveStaffAuthEmail } from '../context/AuthContext';
 import { db, getSecondaryAuth } from '../firebase/config';
 import {
   deleteRecord,
@@ -59,7 +60,7 @@ export function SubAdminListPage() {
       ),
     },
     { header: 'Name', accessor: 'name', render: (r) => <span style={{ fontWeight: 600 }}>{r.name}</span> },
-    { header: 'Email', accessor: 'email' },
+    { header: 'User ID', accessor: 'loginId', render: (r) => r.loginId || r.email || '-' },
     { header: 'Role', accessor: 'role', render: (r) => <span className="status-pill status-info">{r.role || 'Sub-Admin'}</span> },
     {
       header: 'Status',
@@ -159,7 +160,7 @@ export function SubAdminFormPage() {
       if (snap.exists()) {
         const d = snap.data();
         setName(d.name || '');
-        setEmail(d.email || '');
+        setEmail(d.loginId || d.email || '');
         setMobile(d.mobile || '');
         setRole(d.role || 'Sub-Admin');
         setStatus(d.status || 'Active');
@@ -178,8 +179,12 @@ export function SubAdminFormPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    if (!name.trim() || !email.trim() || !mobile.trim()) {
-      setError('Name, Email, and Mobile are required.');
+    if (!email.trim()) {
+      setError('User ID is required.');
+      return;
+    }
+    if (!isEdit && email.trim().includes(' ')) {
+      setError('User ID cannot contain spaces.');
       return;
     }
     if (!isEdit && (!password || password.length < 6)) {
@@ -196,8 +201,7 @@ export function SubAdminFormPage() {
 
       if (isEdit) {
         await updateRecord('staff', id, {
-          name: name.trim(),
-          email: email.trim().toLowerCase(),
+          name: name.trim() || email.trim(),
           mobile: mobile.trim(),
           role,
           status,
@@ -205,18 +209,21 @@ export function SubAdminFormPage() {
           permissions,
         });
       } else {
+        const rawId = email.trim().toLowerCase();
+        const authEmail = resolveStaffAuthEmail(rawId);
         const secAuth = getSecondaryAuth();
         const cred = await createUserWithEmailAndPassword(
           secAuth,
-          email.trim().toLowerCase(),
+          authEmail,
           password
         );
         await secAuth.signOut();
 
         await setDoc(doc(db, 'staff', cred.user.uid), {
           uid: cred.user.uid,
-          name: name.trim(),
-          email: email.trim().toLowerCase(),
+          name: name.trim() || rawId,
+          loginId: rawId,
+          email: authEmail,
           mobile: mobile.trim(),
           role,
           status,
@@ -307,23 +314,11 @@ export function SubAdminFormPage() {
               </div>
 
               <div className="form-group">
-                <label className="form-label">Name *</label>
+                <label className="form-label">User ID *</label>
                 <input
                   type="text"
                   className="form-control"
-                  placeholder="Enter staff name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">Email *</label>
-                <input
-                  type="email"
-                  className="form-control"
-                  placeholder="staff@sairampesticides.com"
+                  placeholder="e.g. ramesh01"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   disabled={isEdit}
@@ -331,31 +326,18 @@ export function SubAdminFormPage() {
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <div className="form-group">
-                  <label className="form-label">
-                    {isEdit ? 'New Password (optional)' : 'Password *'}
-                  </label>
-                  <input
-                    type="password"
-                    className="form-control"
-                    placeholder={isEdit ? 'Leave blank to keep' : 'Min 6 characters'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required={!isEdit}
-                  />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Mobile *</label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    placeholder="10-digit mobile"
-                    value={mobile}
-                    onChange={(e) => setMobile(e.target.value)}
-                    required
-                  />
-                </div>
+              <div className="form-group">
+                <label className="form-label">
+                  {isEdit ? 'New Password (optional)' : 'Password *'}
+                </label>
+                <input
+                  type="password"
+                  className="form-control"
+                  placeholder={isEdit ? 'Leave blank to keep' : 'Min 6 characters'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required={!isEdit}
+                />
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>

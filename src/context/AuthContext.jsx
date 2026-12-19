@@ -3,13 +3,18 @@ import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
   signOut,
-  createUserWithEmailAndPassword,
 } from 'firebase/auth';
-import { doc, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, db } from '../firebase/config';
-import { ALL_SCREEN_KEYS } from '../constants/screens';
 
 const AuthContext = createContext(null);
+
+export function resolveStaffAuthEmail(idOrEmail) {
+  const cleaned = String(idOrEmail || '').trim().toLowerCase();
+  if (cleaned.includes('@')) return cleaned;
+  const sanitized = cleaned.replace(/\s+/g, '');
+  return `${sanitized}@staff.sairampesticides.com`;
+}
 
 export function AuthProvider({ children }) {
   const [firebaseUser, setFirebaseUser] = useState(null);
@@ -61,27 +66,10 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
-  const login = async (email, password) => {
+  const login = async (idOrEmail, password) => {
     setAuthError('');
-    const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-    return cred.user;
-  };
-
-  const registerInitialAdmin = async ({ name, email, mobile, password }) => {
-    setAuthError('');
-    const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-    await setDoc(doc(db, 'staff', cred.user.uid), {
-      uid: cred.user.uid,
-      name: name.trim(),
-      email: email.trim().toLowerCase(),
-      mobile: mobile.trim(),
-      role: 'Admin',
-      status: 'Active',
-      permissions: ALL_SCREEN_KEYS,
-      imageUrl: '',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    const authEmail = resolveStaffAuthEmail(idOrEmail);
+    const cred = await signInWithEmailAndPassword(auth, authEmail, password);
     return cred.user;
   };
 
@@ -119,7 +107,6 @@ export function AuthProvider({ children }) {
         hasPermission,
         firstPermittedPath,
         login,
-        registerInitialAdmin,
         logout,
       }}
     >

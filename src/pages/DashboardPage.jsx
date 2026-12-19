@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CreditCard, Database, Package, ShoppingBag, Users } from 'lucide-react';
+import { CreditCard, Database, Grid, PlusCircle, ShoppingBag } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { formatCurrency, formatTimestamp, subscribeCollection } from '../firebase/firestoreService';
 import { seedMasterCatalog } from '../firebase/seedCatalog';
@@ -119,18 +119,18 @@ export default function DashboardPage() {
             </button>
           )}
           {hasPermission('products') && (
-            <button className="hero-quick-btn" onClick={() => navigate('/products')}>
-              <Package size={14} /> Products
+            <button className="hero-quick-btn" onClick={() => navigate('/products/add')}>
+              <PlusCircle size={14} /> Add Product
+            </button>
+          )}
+          {(hasPermission('category') || hasPermission('brands') || hasPermission('subcategory')) && (
+            <button className="hero-quick-btn" onClick={() => navigate('/category')}>
+              <Grid size={14} /> Masters
             </button>
           )}
           {hasPermission('payments') && (
             <button className="hero-quick-btn" onClick={() => navigate('/payment')}>
-              <CreditCard size={14} /> Payments
-            </button>
-          )}
-          {hasPermission('users') && (
-            <button className="hero-quick-btn" onClick={() => navigate('/users')}>
-              <Users size={14} /> Users
+              <CreditCard size={14} /> Payment Transaction
             </button>
           )}
         </div>

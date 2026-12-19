@@ -1,15 +1,12 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Lock, Mail, ShieldCheck, UserPlus } from 'lucide-react';
+import { Lock, ShieldCheck, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export default function LoginPage() {
-  const { login, registerInitialAdmin, authError } = useAuth();
+  const { login, authError } = useAuth();
   const navigate = useNavigate();
 
-  const [mode, setMode] = useState('login'); // 'login' | 'setup'
-  const [name, setName] = useState('');
-  const [mobile, setMobile] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -20,14 +17,7 @@ export default function LoginPage() {
     setError('');
     setSubmitting(true);
     try {
-      if (mode === 'login') {
-        await login(email, password);
-      } else {
-        if (!name.trim() || !mobile.trim()) {
-          throw new Error('Name and Mobile are required for Admin setup.');
-        }
-        await registerInitialAdmin({ name, email, mobile, password });
-      }
+      await login(email, password);
       navigate('/home');
     } catch (err) {
       setError(err.message || 'Authentication failed');
@@ -89,29 +79,21 @@ export default function LoginPage() {
         </div>
 
         <form onSubmit={handleSubmit} style={{ padding: '24px 28px' }}>
-          <div style={{ display: 'flex', gap: 8, marginBottom: 18 }}>
-            <button
-              type="button"
-              className={`btn ${mode === 'login' ? 'btn-primary' : 'btn-light'}`}
-              style={{ flex: 1 }}
-              onClick={() => {
-                setMode('login');
-                setError('');
-              }}
-            >
-              <ShieldCheck size={15} /> Staff Login
-            </button>
-            <button
-              type="button"
-              className={`btn ${mode === 'setup' ? 'btn-primary' : 'btn-light'}`}
-              style={{ flex: 1 }}
-              onClick={() => {
-                setMode('setup');
-                setError('');
-              }}
-            >
-              <UserPlus size={15} /> Initial Admin
-            </button>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              background: '#e6f4ea',
+              color: '#004b32',
+              padding: '10px 12px',
+              borderRadius: 10,
+              fontWeight: 700,
+              fontSize: 13.5,
+              marginBottom: 18,
+            }}
+          >
+            <ShieldCheck size={16} /> Admin &amp; Staff Sign In
           </div>
 
           {(error || authError) && (
@@ -130,45 +112,18 @@ export default function LoginPage() {
             </div>
           )}
 
-          {mode === 'setup' && (
-            <>
-              <div className="form-group">
-                <label className="form-label">Admin Full Name *</label>
-                <input
-                  type="text"
-                  className="form-control"
-                  placeholder="Enter admin name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="form-group">
-                <label className="form-label">Mobile Number *</label>
-                <input
-                  type="text"
-                  className="form-control"
-                  placeholder="10-digit mobile number"
-                  value={mobile}
-                  onChange={(e) => setMobile(e.target.value)}
-                  required
-                />
-              </div>
-            </>
-          )}
-
           <div className="form-group">
-            <label className="form-label">Email Address *</label>
+            <label className="form-label">User ID *</label>
             <div style={{ position: 'relative' }}>
-              <Mail
+              <User
                 size={15}
                 style={{ position: 'absolute', left: 10, top: 10, color: '#64748b' }}
               />
               <input
-                type="email"
+                type="text"
                 className="form-control"
                 style={{ paddingLeft: 32 }}
-                placeholder="admin@sairampesticides.com"
+                placeholder="e.g. sairam_admin"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
@@ -201,11 +156,7 @@ export default function LoginPage() {
             style={{ width: '100%', padding: '10px 16px', marginTop: 8, fontSize: 14 }}
             disabled={submitting}
           >
-            {submitting
-              ? 'Please wait...'
-              : mode === 'login'
-              ? 'Sign In to Dashboard'
-              : 'Create Admin Account'}
+            {submitting ? 'Please wait...' : 'Sign In to Dashboard'}
           </button>
         </form>
       </div>

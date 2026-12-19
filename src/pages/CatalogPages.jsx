@@ -871,15 +871,43 @@ export function TaxCategoryPage() {
 
 export function BannersPage() {
   const [banners, setBanners] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [brands, setBrands] = useState([]);
+  const [crops, setCrops] = useState([]);
+  const [products, setProducts] = useState([]);
+
   const [modalOpen, setModalOpen] = useState(false);
   const [title, setTitle] = useState('');
+  const [mediaType, setMediaType] = useState('image');
   const [imageUrl, setImageUrl] = useState('');
   const [imageFile, setImageFile] = useState(null);
+  const [targetType, setTargetType] = useState('none');
+  const [targetId, setTargetId] = useState('');
+  const [targetUrl, setTargetUrl] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    return subscribeCollection('banners', setBanners);
+    const u1 = subscribeCollection('banners', setBanners);
+    const u2 = subscribeCollection('categories', setCategories);
+    const u3 = subscribeCollection('brands', setBrands);
+    const u4 = subscribeCollection('subcategories', setCrops);
+    const u5 = subscribeCollection('products', setProducts);
+    return () => {
+      u1();
+      u2();
+      u3();
+      u4();
+      u5();
+    };
   }, []);
+
+  const targetOptions = useMemo(() => {
+    if (targetType === 'category') return categories;
+    if (targetType === 'brand') return brands;
+    if (targetType === 'crop') return crops;
+    if (targetType === 'product') return products;
+    return [];
+  }, [targetType, categories, brands, crops, products]);
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -887,9 +915,18 @@ export function BannersPage() {
     try {
       let finalUrl = imageUrl.trim();
       if (imageFile) finalUrl = await uploadImageFile(imageFile, 'banners');
+      const matched = targetOptions.find((x) => x.id === targetId);
+      const targetName = matched ? matched.nameEn || matched.name || '' : '';
       await addRecord('banners', {
         title: title.trim() || 'Promo Banner',
-        imageUrl: finalUrl,
+        mediaType,
+        mediaUrl: finalUrl,
+        imageUrl: mediaType === 'video' ? '' : finalUrl,
+        aspectRatio: '16:9',
+        targetType,
+        targetId: targetType === 'none' || targetType === 'url' ? '' : targetId,
+        targetName: targetType === 'none' || targetType === 'url' ? '' : targetName,
+        targetUrl: targetType === 'url' ? targetUrl.trim() : '',
         status: 'Active',
       });
       setModalOpen(false);
@@ -901,16 +938,33 @@ export function BannersPage() {
   const columns = [
     { header: 'S.No', searchable: false, render: (_, i) => i + 1 },
     {
-      header: 'Image',
+      header: '16:9 Preview',
       searchable: false,
-      render: (r) =>
-        r.imageUrl ? (
-          <img src={r.imageUrl} alt={r.title} style={{ width: 90, height: 55, objectFit: 'cover', borderRadius: 6 }} />
+      render: (r) => {
+        const src = r.mediaUrl || r.imageUrl;
+        if (r.mediaType === 'video' && src) {
+          return <video src={src} style={{ width: 128, aspectRatio: '16 / 9', objectFit: 'cover', borderRadius: 6 }} muted />;
+        }
+        return src ? (
+          <img src={src} alt={r.title} style={{ width: 128, aspectRatio: '16 / 9', objectFit: 'cover', borderRadius: 6 }} />
         ) : (
           '-'
-        ),
+        );
+      },
     },
     { header: 'Title', accessor: 'title' },
+    {
+      header: 'Type',
+      render: (r) => <span className="status-pill status-info">{(r.mediaType || 'image').toUpperCase()} (16:9)</span>,
+    },
+    {
+      header: 'Click Action',
+      render: (r) => {
+        const tt = r.targetType || 'none';
+        if (tt === 'none') return 'None';
+        return `${tt.toUpperCase()}: ${r.targetName || r.targetUrl || '-'}`;
+      },
+    },
     {
       header: 'Action',
       searchable: false,
@@ -928,7 +982,7 @@ export function BannersPage() {
   return (
     <div>
       <div className="page-title-row">
-        <h1 className="page-title">Banners</h1>
+        <h1 className="page-title">Banners (16:9)</h1>
         <div className="breadcrumb-text">Dashboard / Banners</div>
       </div>
       <div className="dash-card">
@@ -938,8 +992,12 @@ export function BannersPage() {
             className="btn btn-primary"
             onClick={() => {
               setTitle('');
+              setMediaType('image');
               setImageUrl('');
               setImageFile(null);
+              setTargetType('none');
+              setTargetId('');
+              setTargetUrl('');
               setModalOpen(true);
             }}
           >
@@ -952,7 +1010,7 @@ export function BannersPage() {
       </div>
       {modalOpen && (
         <SimpleModal
-          title="Add Banner"
+          title="Add 16:9 Banner (Photo / GIF / Video)"
           onClose={() => setModalOpen(false)}
           onSubmit={handleSave}
           saving={saving}
@@ -962,13 +1020,61 @@ export function BannersPage() {
             <input className="form-control" value={title} onChange={(e) => setTitle(e.target.value)} />
           </div>
           <div className="form-group">
-            <label className="form-label">Upload Banner Image</label>
-            <input type="file" accept="image/*" className="form-control" onChange={(e) => setImageFile(e.target.files?.[0] || null)} />
+            <label className="form-label">Media Type (16:9 Ratio)</label>
+            <select className="form-control" value={mediaType} onChange={(e) => setMediaType(e.target.value)}>
+              <option value="image">Photo (JPG / PNG)</option>
+              <option value="gif">Animated GIF</option>
+              <option value="video">Video (MP4)</option>
+            </select>
           </div>
           <div className="form-group">
-            <label className="form-label">Or Image URL</label>
+            <label className="form-label">Upload Photo / GIF / Video</label>
+            <input
+              type="file"
+              accept={mediaType === 'video' ? 'video/*' : mediaType === 'gif' ? 'image/gif' : 'image/*'}
+              className="form-control"
+              onChange={(e) => setImageFile(e.target.files?.[0] || null)}
+            />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Or Media URL</label>
             <input className="form-control" placeholder="https://..." value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} />
           </div>
+          <div className="form-group">
+            <label className="form-label">On Banner Click, Open:</label>
+            <select
+              className="form-control"
+              value={targetType}
+              onChange={(e) => {
+                setTargetType(e.target.value);
+                setTargetId('');
+              }}
+            >
+              <option value="none">No Action</option>
+              <option value="category">Category</option>
+              <option value="brand">Brand</option>
+              <option value="crop">Crop (SubCategory)</option>
+              <option value="product">Product</option>
+              <option value="url">External Link (URL)</option>
+            </select>
+          </div>
+          {targetType === 'url' && (
+            <div className="form-group">
+              <label className="form-label">External Link URL</label>
+              <input className="form-control" placeholder="https://..." value={targetUrl} onChange={(e) => setTargetUrl(e.target.value)} />
+            </div>
+          )}
+          {targetType !== 'none' && targetType !== 'url' && (
+            <div className="form-group">
+              <label className="form-label">Select Target</label>
+              <select className="form-control" value={targetId} onChange={(e) => setTargetId(e.target.value)} required>
+                <option value="">Choose...</option>
+                {targetOptions.map((o) => (
+                  <option key={o.id} value={o.id}>{o.nameEn || o.name || o.id}</option>
+                ))}
+              </select>
+            </div>
+          )}
         </SimpleModal>
       )}
     </div>
@@ -1139,7 +1245,7 @@ export function MasterCityPage() {
           </div>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13 }}>
             <input type="checkbox" checked={bigshipServiceable} onChange={(e) => setBigshipServiceable(e.target.checked)} />
-            BigShip Serviceable Pincode
+            Transport Serviceable Pincode
           </label>
         </SimpleModal>
       )}

@@ -17,17 +17,11 @@ import { ProductFormPage, ProductsListPage } from './pages/ProductsPage';
 import StockPage from './pages/StockPage';
 import { UsersPage } from './pages/UsersPages';
 import {
-  BigShipPage,
   CartManagementPage,
-  DraftOrdersPage,
   OrderDetailPage,
   OrdersPage,
 } from './pages/OrdersPages';
 import {
-  CreditOrdersPage,
-  CreditOverduePage,
-  CreditPaymentsPaidPage,
-  LedgerPage,
   PaymentReportPage,
   PaymentTransactionsPage,
   RazorpayOrdersPage,
@@ -93,24 +87,16 @@ export default function App() {
             <Route index element={<DefaultRedirect />} />
             <Route path="/home" element={<PermissionRoute screenKey="home"><DashboardPage /></PermissionRoute>} />
             <Route path="/users" element={<PermissionRoute screenKey="users"><UsersPage /></PermissionRoute>} />
-            <Route path="/users/credit-users" element={<PermissionRoute screenKey="credit_users"><UsersPage creditOnly /></PermissionRoute>} />
             <Route path="/orders" element={<PermissionRoute screenKey="orders"><OrdersPage /></PermissionRoute>} />
             <Route path="/orders/show/:id" element={<PermissionRoute screenKey="orders"><OrderDetailPage /></PermissionRoute>} />
-            <Route path="/orders/bigship/serviceability" element={<PermissionRoute screenKey="bigship"><BigShipPage /></PermissionRoute>} />
-            <Route path="/draft-orders" element={<PermissionRoute screenKey="draft_orders"><DraftOrdersPage /></PermissionRoute>} />
             <Route path="/payment" element={<PermissionRoute screenKey="payments"><PaymentTransactionsPage /></PermissionRoute>} />
             <Route path="/razorpay/orders" element={<PermissionRoute screenKey="razorpay_orders"><RazorpayOrdersPage /></PermissionRoute>} />
             <Route path="/cart" element={<PermissionRoute screenKey="cart"><CartManagementPage /></PermissionRoute>} />
-
-            <Route path="/credit-orders" element={<PermissionRoute screenKey="credit_orders"><CreditOrdersPage /></PermissionRoute>} />
-            <Route path="/credit-overdue" element={<PermissionRoute screenKey="credit_overdue"><CreditOverduePage /></PermissionRoute>} />
-            <Route path="/credit-payments" element={<PermissionRoute screenKey="credit_payments"><CreditPaymentsPaidPage /></PermissionRoute>} />
 
             <Route path="/reports" element={<PermissionRoute screenKey="reports"><ReportsHubPage /></PermissionRoute>} />
             <Route path="/reports/sales" element={<PermissionRoute screenKey="reports"><SalesReportPage /></PermissionRoute>} />
             <Route path="/reports/payment" element={<PermissionRoute screenKey="reports"><PaymentReportPage /></PermissionRoute>} />
             <Route path="/reports/user" element={<PermissionRoute screenKey="reports"><UserReportPage /></PermissionRoute>} />
-            <Route path="/ledger" element={<PermissionRoute screenKey="ledger"><LedgerPage /></PermissionRoute>} />
             <Route path="/banners" element={<PermissionRoute screenKey="banners"><BannersPage /></PermissionRoute>} />
             <Route path="/brands" element={<PermissionRoute screenKey="brands"><BrandsPage /></PermissionRoute>} />
             <Route path="/category" element={<PermissionRoute screenKey="category"><CategoryPage /></PermissionRoute>} />

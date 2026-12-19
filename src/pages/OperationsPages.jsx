@@ -61,7 +61,39 @@ export function CreateNotificationPage() {
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
   const [imageFile, setImageFile] = useState(null);
+  const [targetType, setTargetType] = useState('none');
+  const [targetId, setTargetId] = useState('');
+  const [targetName, setTargetName] = useState('');
+  const [targetUrl, setTargetUrl] = useState('');
+  const [categories, setCategories] = useState([]);
+  const [brands, setBrands] = useState([]);
+  const [crops, setCrops] = useState([]);
+  const [products, setProducts] = useState([]);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const u1 = subscribeCollection('categories', setCategories);
+    const u2 = subscribeCollection('brands', setBrands);
+    const u3 = subscribeCollection('subcategories', setCrops);
+    const u4 = subscribeCollection('products', setProducts);
+    return () => {
+      u1();
+      u2();
+      u3();
+      u4();
+    };
+  }, []);
+
+  const targetPool =
+    targetType === 'category'
+      ? categories
+      : targetType === 'brand'
+      ? brands
+      : targetType === 'crop'
+      ? crops
+      : targetType === 'product'
+      ? products
+      : [];
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -72,8 +104,16 @@ export function CreateNotificationPage() {
       await addRecord('notifications', {
         title: title.trim(),
         message: message.trim(),
+        description: message.trim(),
         imageUrl,
         type: 'PROMOTIONS',
+        targetAudience: 'All Customers',
+        targetType,
+        targetId: targetType === 'none' || targetType === 'url' ? '' : targetId,
+        targetName: targetType === 'none' || targetType === 'url' ? '' : targetName,
+        targetUrl: targetType === 'url' ? targetUrl.trim() : '',
+        deliveryMode: 'send_now',
+        isActive: true,
       });
       navigate('/notification');
     } finally {
@@ -91,15 +131,61 @@ export function CreateNotificationPage() {
             <input className="form-control" value={title} onChange={(e) => setTitle(e.target.value)} required />
           </div>
           <div className="form-group">
-            <label className="form-label">Message *</label>
+            <label className="form-label">Description *</label>
             <textarea className="form-control" rows={4} value={message} onChange={(e) => setMessage(e.target.value)} required />
           </div>
           <div className="form-group">
-            <label className="form-label">Notification Image</label>
+            <label className="form-label">Photo (Optional)</label>
             <input type="file" accept="image/*" className="form-control" onChange={(e) => setImageFile(e.target.files?.[0] || null)} />
           </div>
+          <div className="form-group">
+            <label className="form-label">Action (On Tap)</label>
+            <select
+              className="form-control"
+              value={targetType}
+              onChange={(e) => {
+                setTargetType(e.target.value);
+                setTargetId('');
+                setTargetName('');
+              }}
+            >
+              <option value="none">None (Display Only)</option>
+              <option value="category">Category</option>
+              <option value="brand">Brand</option>
+              <option value="crop">Crop</option>
+              <option value="product">Product</option>
+              <option value="url">External Link (URL)</option>
+            </select>
+          </div>
+          {targetType === 'url' && (
+            <div className="form-group">
+              <label className="form-label">External Link URL *</label>
+              <input className="form-control" placeholder="https://..." value={targetUrl} onChange={(e) => setTargetUrl(e.target.value)} required />
+            </div>
+          )}
+          {targetType !== 'none' && targetType !== 'url' && (
+            <div className="form-group">
+              <label className="form-label">Select Target *</label>
+              <select
+                className="form-control"
+                value={targetId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  const item = targetPool.find((x) => x.id === id);
+                  setTargetId(id);
+                  setTargetName(item?.nameEn || item?.name || '');
+                }}
+                required
+              >
+                <option value="">-- Select --</option>
+                {targetPool.map((item) => (
+                  <option key={item.id} value={item.id}>{item.nameEn || item.name || item.id}</option>
+                ))}
+              </select>
+            </div>
+          )}
           <button type="submit" className="btn btn-primary" disabled={saving}>
-            {saving ? 'Sending...' : 'Submit'}
+            {saving ? 'Sending...' : 'Send to All Customers'}
           </button>
         </div>
       </form>
@@ -156,57 +242,202 @@ export function CreateScheduledNotificationPage() {
   const navigate = useNavigate();
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
-  const [clickUrl, setClickUrl] = useState('');
-  const [targetAudience, setTargetAudience] = useState('All Customers (Having Push Token)');
-  const [scheduleMode, setScheduleMode] = useState('Send Now');
+  const [imageFile, setImageFile] = useState(null);
+  const [targetType, setTargetType] = useState('none');
+  const [targetId, setTargetId] = useState('');
+  const [targetName, setTargetName] = useState('');
+  const [targetUrl, setTargetUrl] = useState('');
+  const [deliveryMode, setDeliveryMode] = useState('repeat');
+  const [repeatType, setRepeatType] = useState('24h');
+  const [dayOfMonth, setDayOfMonth] = useState(30);
+  const [customHours, setCustomHours] = useState(12);
+  const [scheduledDateStr, setScheduledDateStr] = useState(() => {
+    const d = new Date(Date.now() + 15 * 60000);
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  });
+  const [categories, setCategories] = useState([]);
+  const [brands, setBrands] = useState([]);
+  const [crops, setCrops] = useState([]);
+  const [products, setProducts] = useState([]);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const u1 = subscribeCollection('categories', setCategories);
+    const u2 = subscribeCollection('brands', setBrands);
+    const u3 = subscribeCollection('subcategories', setCrops);
+    const u4 = subscribeCollection('products', setProducts);
+    return () => {
+      u1();
+      u2();
+      u3();
+      u4();
+    };
+  }, []);
+
+  const targetPool =
+    targetType === 'category'
+      ? categories
+      : targetType === 'brand'
+      ? brands
+      : targetType === 'crop'
+      ? crops
+      : targetType === 'product'
+      ? products
+      : [];
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    await addRecord('scheduledNotifications', {
-      title: title.trim(),
-      message: message.trim(),
-      clickUrl: clickUrl.trim(),
-      targetAudience,
-      scheduleMode,
-      status: scheduleMode === 'Send Now' ? 'COMPLETED' : 'SCHEDULED',
-    });
-    navigate('/push-notifications');
+    setSaving(true);
+    try {
+      let imageUrl = '';
+      if (imageFile) imageUrl = await uploadImageFile(imageFile, 'notifications');
+      const scheduledAt = new Date(scheduledDateStr);
+      const intervalHours =
+        repeatType === '48h' ? 48 : repeatType === '7d' ? 168 : repeatType === 'custom_hours' ? Number(customHours || 12) : 24;
+
+      const payload = {
+        title: title.trim(),
+        message: message.trim(),
+        description: message.trim(),
+        imageUrl,
+        type: 'PROMOTIONS',
+        targetAudience: 'All Customers',
+        targetType,
+        targetId: targetType === 'none' || targetType === 'url' ? '' : targetId,
+        targetName: targetType === 'none' || targetType === 'url' ? '' : targetName,
+        targetUrl: targetType === 'url' ? targetUrl.trim() : '',
+        deliveryMode,
+        isActive: true,
+      };
+
+      if (deliveryMode === 'send_now') {
+        await addRecord('notifications', { ...payload, status: 'SENT' });
+        navigate('/notification');
+      } else {
+        await addRecord('scheduledNotifications', {
+          ...payload,
+          scheduledAt,
+          scheduledDate: scheduledAt,
+          repeatType: deliveryMode === 'repeat' ? repeatType : 'once',
+          intervalHours: deliveryMode === 'repeat' ? intervalHours : 0,
+          dayOfMonth: deliveryMode === 'repeat' && repeatType === 'monthly' ? Number(dayOfMonth) : null,
+          status: 'Active',
+        });
+        navigate('/push-notifications');
+      }
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <div>
-      <div className="page-title-row"><h1 className="page-title">Create Push Notification</h1></div>
+      <div className="page-title-row"><h1 className="page-title">Schedule / Auto-Repeat Notification</h1></div>
       <form onSubmit={handleSubmit} className="dash-card">
         <div className="dash-card-body">
           <div className="form-group">
-            <label className="form-label">Notification Title *</label>
+            <label className="form-label">Title *</label>
             <input className="form-control" placeholder="e.g. Special Discount on Fertilizer!" value={title} onChange={(e) => setTitle(e.target.value)} required />
           </div>
           <div className="form-group">
-            <label className="form-label">Notification Message *</label>
+            <label className="form-label">Description *</label>
             <textarea className="form-control" rows={4} value={message} onChange={(e) => setMessage(e.target.value)} required />
           </div>
           <div className="form-group">
-            <label className="form-label">Click URL / Deep Link (Optional)</label>
-            <input className="form-control" value={clickUrl} onChange={(e) => setClickUrl(e.target.value)} />
+            <label className="form-label">Photo (Optional)</label>
+            <input type="file" accept="image/*" className="form-control" onChange={(e) => setImageFile(e.target.files?.[0] || null)} />
           </div>
+          <div className="form-group">
+            <label className="form-label">Action (On Tap)</label>
+            <select
+              className="form-control"
+              value={targetType}
+              onChange={(e) => {
+                setTargetType(e.target.value);
+                setTargetId('');
+                setTargetName('');
+              }}
+            >
+              <option value="none">None (Display Only)</option>
+              <option value="category">Category</option>
+              <option value="brand">Brand</option>
+              <option value="crop">Crop</option>
+              <option value="product">Product</option>
+              <option value="url">External Link (URL)</option>
+            </select>
+          </div>
+          {targetType === 'url' && (
+            <div className="form-group">
+              <label className="form-label">External Link URL *</label>
+              <input className="form-control" placeholder="https://..." value={targetUrl} onChange={(e) => setTargetUrl(e.target.value)} required />
+            </div>
+          )}
+          {targetType !== 'none' && targetType !== 'url' && (
+            <div className="form-group">
+              <label className="form-label">Select Target *</label>
+              <select
+                className="form-control"
+                value={targetId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  const item = targetPool.find((x) => x.id === id);
+                  setTargetId(id);
+                  setTargetName(item?.nameEn || item?.name || '');
+                }}
+                required
+              >
+                <option value="">-- Select --</option>
+                {targetPool.map((item) => (
+                  <option key={item.id} value={item.id}>{item.nameEn || item.name || item.id}</option>
+                ))}
+              </select>
+            </div>
+          )}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <div className="form-group">
-              <label className="form-label">Target Audience *</label>
-              <select className="form-control" value={targetAudience} onChange={(e) => setTargetAudience(e.target.value)}>
-                <option value="All Customers (Having Push Token)">All Customers (Having Push Token)</option>
-                <option value="Credit Users Only">Credit Users Only</option>
+              <label className="form-label">Schedule / Delivery Mode *</label>
+              <select className="form-control" value={deliveryMode} onChange={(e) => setDeliveryMode(e.target.value)}>
+                <option value="send_now">Send Now</option>
+                <option value="schedule_once">Schedule Date &amp; Time (Once)</option>
+                <option value="repeat">Regular / Auto-Repeat</option>
               </select>
             </div>
-            <div className="form-group">
-              <label className="form-label">Schedule Mode *</label>
-              <select className="form-control" value={scheduleMode} onChange={(e) => setScheduleMode(e.target.value)}>
-                <option value="Send Now">Send Now</option>
-                <option value="Schedule Later">Schedule Later</option>
-              </select>
-            </div>
+            {deliveryMode !== 'send_now' && (
+              <div className="form-group">
+                <label className="form-label">Start Date &amp; Time *</label>
+                <input type="datetime-local" className="form-control" value={scheduledDateStr} onChange={(e) => setScheduledDateStr(e.target.value)} required />
+              </div>
+            )}
           </div>
-          <button type="submit" className="btn btn-green"><Send size={14} /> Schedule Notification</button>
+          {deliveryMode === 'repeat' && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div className="form-group">
+                <label className="form-label">Auto-Repeat Frequency</label>
+                <select className="form-control" value={repeatType} onChange={(e) => setRepeatType(e.target.value)}>
+                  <option value="24h">Every 24 Hours (Daily)</option>
+                  <option value="48h">Every 48 Hours</option>
+                  <option value="7d">Every 7 Days (Weekly)</option>
+                  <option value="monthly">Every Month on Fixed Day</option>
+                  <option value="custom_hours">Custom Hours</option>
+                </select>
+              </div>
+              {repeatType === 'monthly' && (
+                <div className="form-group">
+                  <label className="form-label">Day of Month (1-31)</label>
+                  <input type="number" min="1" max="31" className="form-control" value={dayOfMonth} onChange={(e) => setDayOfMonth(e.target.value)} />
+                </div>
+              )}
+              {repeatType === 'custom_hours' && (
+                <div className="form-group">
+                  <label className="form-label">Interval (Hours)</label>
+                  <input type="number" min="1" className="form-control" value={customHours} onChange={(e) => setCustomHours(e.target.value)} />
+                </div>
+              )}
+            </div>
+          )}
+          <button type="submit" className="btn btn-green" disabled={saving}>
+            <Send size={14} /> {saving ? 'Saving...' : 'Save Notification'}
+          </button>
         </div>
       </form>
     </div>
@@ -285,7 +516,7 @@ export function CreateDispatchManagerPage() {
         mobile: mobile.trim(),
         role: 'Dispatch Manager',
         status: 'Active',
-        permissions: ['home', 'orders', 'bigship', 'stock'],
+        permissions: ['home', 'orders', 'stock'],
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -320,7 +551,7 @@ export function DatabaseBackupPage() {
   const createBackup = async () => {
     setCreating(true);
     try {
-      const cols = ['users', 'products', 'categories', 'subcategories', 'brands', 'orders', 'staff', 'ledgerEntries'];
+      const cols = ['users', 'products', 'categories', 'subcategories', 'brands', 'orders', 'staff'];
       const dump = {};
       for (const c of cols) {
         const snap = await getDocs(collection(db, c));

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { Eye, FileText, Plus, Trash2, Truck, X } from 'lucide-react';
+import { Eye, FileText, Plus, Trash2, X } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import DataTable from '../components/DataTable';
@@ -97,14 +97,13 @@ export function OrdersPage() {
         pincode: user.pincode || '',
       },
       paymentMode: selPayMode,
-      paymentStatus: selPayMode === 'CREDIT' ? 'By Credit' : selPayMode === 'COD' ? 'Pending' : 'Payment Received',
+      paymentStatus: 'Payment Received',
       orderStatus: 'Pending',
       orderAmount: total,
       receivedAmount: selPayMode === 'ONLINE' ? total : 0,
       discount: 0,
       taxAmount: 0,
       deliveryCharges: 0,
-      isCreditOrder: selPayMode === 'CREDIT',
       items: [
         {
           productId: prod.id,
@@ -296,8 +295,6 @@ export function OrdersPage() {
                   <option value="All">All</option>
                   <option value="ONLINE">ONLINE</option>
                   <option value="BANK">BANK</option>
-                  <option value="COD">COD</option>
-                  <option value="CREDIT">CREDIT</option>
                 </select>
               </div>
             </div>
@@ -347,8 +344,6 @@ export function OrdersPage() {
                   <select className="form-control" value={selPayMode} onChange={(e) => setSelPayMode(e.target.value)}>
                     <option value="ONLINE">ONLINE (UPI / Razorpay)</option>
                     <option value="BANK">BANK DEPOSIT</option>
-                    <option value="COD">CASH ON DELIVERY</option>
-                    <option value="CREDIT">CREDIT ORDER</option>
                   </select>
                 </div>
               </div>
@@ -451,12 +446,6 @@ export function OrderDetailPage() {
         <h1 className="page-title">Order Details #{order.orderJobId || order.id.slice(0, 8)}</h1>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button
-            className="btn btn-light btn-sm"
-            onClick={() => updateRecord('orders', order.id, { isCreditOrder: true, paymentStatus: 'By Credit' })}
-          >
-            Convert to Credit
-          </button>
-          <button
             className="btn btn-danger btn-sm"
             onClick={() => updateRecord('orders', order.id, { orderStatus: 'Cancelled' })}
           >
@@ -544,7 +533,7 @@ export function OrderDetailPage() {
         </div>
 
         <div className="dash-card">
-          <div className="dash-card-header"><h3 className="dash-card-title">BigShip Delivery Estimator</h3></div>
+          <div className="dash-card-header"><h3 className="dash-card-title">Transport Delivery Estimator</h3></div>
           <div className="dash-card-body">
             <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
               <input type="number" className="form-control" value={weightKg} onChange={(e) => setWeightKg(e.target.value)} placeholder="Weight (kg)" />
@@ -556,7 +545,7 @@ export function OrderDetailPage() {
               </button>
             </div>
             {calcCharge !== null && (
-              <div className="status-pill status-success">Estimated BigShip Charge: {formatCurrency(calcCharge)}</div>
+              <div className="status-pill status-success">Estimated Transport Charge: {formatCurrency(calcCharge)}</div>
             )}
           </div>
         </div>
@@ -575,102 +564,6 @@ export function OrderDetailPage() {
             </div>
           ))}
         </div>
-      </div>
-    </div>
-  );
-}
-
-export function BigShipPage() {
-  const [pincode, setPincode] = useState('');
-  const [cities, setCities] = useState([]);
-  const [result, setResult] = useState(null);
-
-  useEffect(() => {
-    return subscribeCollection('masterCities', setCities);
-  }, []);
-
-  const handleCheck = (e) => {
-    e.preventDefault();
-    const match = cities.find((c) => String(c.pincode).trim() === pincode.trim());
-    if (match && match.bigshipServiceable !== false) {
-      setResult({ ok: true, msg: `Serviceable: ${match.cityName}, ${match.state} (${match.pincode})` });
-    } else {
-      setResult({ ok: false, msg: `Pincode ${pincode} is not listed as serviceable in Master City.` });
-    }
-  };
-
-  return (
-    <div>
-      <div className="page-title-row">
-        <h1 className="page-title">BigShip Serviceability Checker</h1>
-      </div>
-      <div className="dash-card">
-        <div className="dash-card-header">
-          <h3 className="dash-card-title"><Truck size={16} /> Check Pincode Serviceability &amp; Valid Cities</h3>
-        </div>
-        <div className="dash-card-body">
-          <form onSubmit={handleCheck} style={{ display: 'flex', gap: 10, maxWidth: 460 }}>
-            <input
-              className="form-control"
-              placeholder="Enter 6-digit Pincode"
-              value={pincode}
-              onChange={(e) => setPincode(e.target.value)}
-              required
-            />
-            <button type="submit" className="btn btn-primary">Check Serviceability</button>
-          </form>
-          {result && (
-            <div style={{ marginTop: 14 }}>
-              <span className={`status-pill ${result.ok ? 'status-success' : 'status-danger'}`}>
-                {result.msg}
-              </span>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export function DraftOrdersPage() {
-  const [drafts, setDrafts] = useState([]);
-  useEffect(() => subscribeCollection('draftOrders', setDrafts), []);
-
-  const columns = [
-    { header: 'ID', accessor: 'draftId', render: (r) => r.draftId || r.id.slice(0, 6) },
-    { header: 'Customer', accessor: 'customerName' },
-    { header: 'Mobile', accessor: 'mobile' },
-    { header: 'Razorpay Order ID', accessor: 'razorpayOrderId' },
-    { header: 'Amount', render: (r) => formatCurrency(r.amount) },
-    { header: 'Products', render: (r) => `${r.productsCount || 1} Items` },
-    { header: 'Status', render: (r) => <span className="status-pill status-pending">{r.status || 'DRAFT'}</span> },
-    { header: 'Created At', searchable: false, render: (r) => formatTimestamp(r.createdAt) },
-    {
-      header: 'Actions',
-      searchable: false,
-      render: (r) => (
-        <button className="btn-icon" onClick={() => deleteRecord('draftOrders', r.id)}>
-          <Trash2 size={14} color="#dc2626" />
-        </button>
-      ),
-    },
-  ];
-
-  return (
-    <div>
-      <div className="page-title-row">
-        <h1 className="page-title">Draft Orders</h1>
-        <div className="breadcrumb-text">Dashboard / Draft Orders</div>
-      </div>
-      <div className="kpi-grid">
-        <div className="kpi-card"><div className="kpi-label">Total</div><div className="kpi-value">{drafts.length}</div></div>
-        <div className="kpi-card"><div className="kpi-label">Pending</div><div className="kpi-value">{drafts.filter((d) => d.status === 'PENDING').length}</div></div>
-        <div className="kpi-card"><div className="kpi-label">Completed</div><div className="kpi-value">{drafts.filter((d) => d.status === 'COMPLETED').length}</div></div>
-        <div className="kpi-card"><div className="kpi-label">Failed</div><div className="kpi-value">{drafts.filter((d) => d.status === 'FAILED').length}</div></div>
-      </div>
-      <div className="dash-card">
-        <div className="dash-card-header"><h3 className="dash-card-title">Draft Orders List</h3></div>
-        <div className="dash-card-body"><DataTable columns={columns} data={drafts} /></div>
       </div>
     </div>
   );
@@ -706,9 +599,9 @@ export function CartManagementPage() {
 
   return (
     <div>
-      <div className="page-title-row"><h1 className="page-title">Cart</h1></div>
+      <div className="page-title-row"><h1 className="page-title">Customer Cart Management</h1></div>
       <div className="dash-card">
-        <div className="dash-card-header purple-gradient"><h3 className="dash-card-title">Cart Management</h3></div>
+        <div className="dash-card-header purple-gradient"><h3 className="dash-card-title">Customer Cart Management</h3></div>
         <div className="dash-card-body"><DataTable columns={columns} data={carts} /></div>
       </div>
     </div>

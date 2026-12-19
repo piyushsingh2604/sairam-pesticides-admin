@@ -1,27 +1,28 @@
-import { useEffect, useMemo, useState } from 'react';
-import { CreditCard, Edit2, Eye, FileSpreadsheet, FileText, Plus, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Edit2, Eye, FileSpreadsheet, FileText, MapPin, Trash2, X } from 'lucide-react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import DataTable from '../components/DataTable';
 import {
-  addRecord,
   deleteRecord,
-  formatCurrency,
   formatTimestamp,
   subscribeCollection,
   updateRecord,
 } from '../firebase/firestoreService';
 
-export function UsersPage({ creditOnly = false }) {
+export function UsersPage() {
   const [users, setUsers] = useState([]);
   const [orders, setOrders] = useState([]);
 
   const [filterName, setFilterName] = useState('');
   const [filterMobile, setFilterMobile] = useState('');
+  const [filterState, setFilterState] = useState('All');
+  const [filterDistrict, setFilterDistrict] = useState('All');
   const [filterStatus, setFilterStatus] = useState('All');
-  const [minLimit, setMinLimit] = useState('');
-  const [maxLimit, setMaxLimit] = useState('');
+  const [mapOpen, setMapOpen] = useState(false);
 
   const [userModal, setUserModal] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -34,11 +35,8 @@ export function UsersPage({ creditOnly = false }) {
     state: '',
     city: '',
     pincode: '',
-    creditLimit: 0,
   });
 
-  const [creditModal, setCreditModal] = useState(null);
-  const [newCreditLimit, setNewCreditLimit] = useState('');
   const [viewUser, setViewUser] = useState(null);
 
   useEffect(() => {
@@ -50,21 +48,35 @@ export function UsersPage({ creditOnly = false }) {
     };
   }, []);
 
+  const stateOptions = useMemo(() => {
+    const s = new Set(users.map((u) => (u.state || '').trim()).filter(Boolean));
+    return ['All', ...Array.from(s).sort()];
+  }, [users]);
+
+  const districtOptions = useMemo(() => {
+    const s = new Set(
+      users
+        .filter((u) => filterState === 'All' || (u.state || '').trim() === filterState)
+        .map((u) => (u.district || u.city || '').trim())
+        .filter(Boolean)
+    );
+    return ['All', ...Array.from(s).sort()];
+  }, [users, filterState]);
+
   const filtered = useMemo(() => {
     return users.filter((u) => {
-      if (creditOnly && Number(u.creditLimit || 0) <= 0) return false;
       if (
         filterName &&
         !`${u.name || ''} ${u.shopName || ''}`.toLowerCase().includes(filterName.toLowerCase())
       )
         return false;
       if (filterMobile && !(u.mobile || '').includes(filterMobile)) return false;
+      if (filterState !== 'All' && (u.state || '').trim() !== filterState) return false;
+      if (filterDistrict !== 'All' && (u.district || u.city || '').trim() !== filterDistrict) return false;
       if (filterStatus !== 'All' && u.status !== filterStatus) return false;
-      if (minLimit && Number(u.creditLimit || 0) < Number(minLimit)) return false;
-      if (maxLimit && Number(u.creditLimit || 0) > Number(maxLimit)) return false;
       return true;
     });
-  }, [users, creditOnly, filterName, filterMobile, filterStatus, minLimit, maxLimit]);
+  }, [users, filterName, filterMobile, filterState, filterDistrict, filterStatus]);
 
   const exportExcel = () => {
     const rows = filtered.map((u, idx) => ({
@@ -73,7 +85,6 @@ export function UsersPage({ creditOnly = false }) {
       'Shop Name': u.shopName || '',
       Mobile: u.mobile || '',
       Address: `${u.address || ''}, ${u.pincode || ''}`,
-      'Credit Limit': u.creditLimit || 0,
       Status: u.status || 'Active',
     }));
     const ws = XLSX.utils.json_to_sheet(rows);
@@ -102,27 +113,14 @@ export function UsersPage({ creditOnly = false }) {
 
   const handleSaveUser = async (e) => {
     e.preventDefault();
+    if (!editing) return;
     const payload = {
       ...form,
-      creditLimit: Number(form.creditLimit || 0),
-      usedCredit: editing?.usedCredit || 0,
-      paidAmount: editing?.paidAmount || 0,
-      advanceBalance: editing?.advanceBalance || 0,
-      verifyStatus: editing?.verifyStatus || 'Verified',
-      status: editing?.status || 'Active',
+      verifyStatus: editing.verifyStatus || 'Verified',
+      status: editing.status || 'Active',
     };
-    if (editing) await updateRecord('users', editing.id, payload);
-    else await addRecord('users', payload);
+    await updateRecord('users', editing.id, payload);
     setUserModal(false);
-  };
-
-  const handleSaveCreditLimit = async (e) => {
-    e.preventDefault();
-    if (!creditModal) return;
-    await updateRecord('users', creditModal.id, {
-      creditLimit: Number(newCreditLimit || 0),
-    });
-    setCreditModal(null);
   };
 
   const columns = [
@@ -138,57 +136,46 @@ export function UsersPage({ creditOnly = false }) {
       ),
     },
     { header: 'Phone No', accessor: 'mobile' },
-    ...(creditOnly
-      ? [
-          {
-            header: 'Credit Limit',
-            render: (r) => (
-              <span className="status-pill status-info">{formatCurrency(r.creditLimit)}</span>
-            ),
-          },
-          {
-            header: 'Used Credit',
-            render: (r) => (
-              <span className="status-pill status-danger">{formatCurrency(r.usedCredit)}</span>
-            ),
-          },
-          {
-            header: 'Available Credit',
-            render: (r) => {
-              const avail = Math.max(0, Number(r.creditLimit || 0) - Number(r.usedCredit || 0));
-              return <span className="status-pill status-success">{formatCurrency(avail)}</span>;
-            },
-          },
-          {
-            header: 'Paid Amount',
-            render: (r) => formatCurrency(r.paidAmount),
-          },
-        ]
-      : [
-          {
-            header: 'Verify Status',
-            render: (r) => (
-              <button
-                className={`status-pill ${
-                  r.verifyStatus === 'Verified' ? 'status-verified' : 'status-pending'
-                }`}
-                style={{ border: 'none', cursor: 'pointer' }}
-                onClick={() =>
-                  updateRecord('users', r.id, {
-                    verifyStatus: r.verifyStatus === 'Verified' ? 'Unverified' : 'Verified',
-                  })
-                }
-              >
-                {r.verifyStatus || 'Verified'}
-              </button>
-            ),
-          },
-          {
-            header: 'Address',
-            accessor: 'address',
-            render: (r) => `${r.address || '-'} ${r.pincode ? `, ${r.pincode}` : ''}`,
-          },
-        ]),
+    {
+      header: 'Verify Status',
+      render: (r) => (
+        <button
+          className={`status-pill ${
+            r.verifyStatus === 'Verified' ? 'status-verified' : 'status-pending'
+          }`}
+          style={{ border: 'none', cursor: 'pointer' }}
+          onClick={() =>
+            updateRecord('users', r.id, {
+              verifyStatus: r.verifyStatus === 'Verified' ? 'Unverified' : 'Verified',
+            })
+          }
+        >
+          {r.verifyStatus || 'Verified'}
+        </button>
+      ),
+    },
+    {
+      header: 'District / State',
+      accessor: (r) => `${r.district || r.city || ''} ${r.state || ''}`,
+      render: (r) => {
+        const dist = r.district || r.city || '';
+        const st = r.state || '';
+        const txt = [dist, st].filter(Boolean).join(', ');
+        return (
+          <div>
+            <div>{txt || '-'}</div>
+            {r.latitude != null && r.longitude != null && (
+              <span className="status-pill status-verified" style={{ fontSize: 10 }}>GPS Pinned</span>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      header: 'Address',
+      accessor: 'address',
+      render: (r) => `${r.address || '-'} ${r.pincode ? `, ${r.pincode}` : ''}`,
+    },
     {
       header: 'Orders',
       searchable: false,
@@ -251,22 +238,11 @@ export function UsersPage({ creditOnly = false }) {
                 state: r.state || '',
                 city: r.city || '',
                 pincode: r.pincode || '',
-                creditLimit: r.creditLimit || 0,
               });
               setUserModal(true);
             }}
           >
             <Edit2 size={14} color="#17467d" />
-          </button>
-          <button
-            className="btn-icon"
-            title="Credit Limit"
-            onClick={() => {
-              setCreditModal(r);
-              setNewCreditLimit(String(r.creditLimit || 0));
-            }}
-          >
-            <CreditCard size={14} color="#16a34a" />
           </button>
           <button
             className="btn-icon"
@@ -283,37 +259,15 @@ export function UsersPage({ creditOnly = false }) {
   return (
     <div>
       <div className="page-title-row">
-        <h1 className="page-title">{creditOnly ? 'Credit Users Management' : 'User Management'}</h1>
+        <h1 className="page-title">User Management</h1>
         <div className="breadcrumb-text">
-          Dashboard / {creditOnly ? 'Credit Users' : 'Users'}
+          Dashboard / Users
         </div>
       </div>
 
       <div className="dash-card">
         <div className="dash-card-header purple-gradient">
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {!creditOnly && (
-              <button
-                className="btn btn-light btn-sm"
-                onClick={() => {
-                  setEditing(null);
-                  setForm({
-                    name: '',
-                    shopName: '',
-                    mobile: '',
-                    email: '',
-                    address: '',
-                    state: '',
-                    city: '',
-                    pincode: '',
-                    creditLimit: 0,
-                  });
-                  setUserModal(true);
-                }}
-              >
-                <Plus size={14} /> Add New User
-              </button>
-            )}
             <button className="btn btn-light btn-sm" onClick={exportExcel}>
               <FileSpreadsheet size={14} /> Excel
             </button>
@@ -321,9 +275,12 @@ export function UsersPage({ creditOnly = false }) {
               <FileText size={14} /> PDF
             </button>
           </div>
-          <h3 className="dash-card-title">
-            {creditOnly ? 'Credit Users Management' : 'Users List'}
-          </h3>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <h3 className="dash-card-title" style={{ margin: 0 }}>Users List</h3>
+            <button className="btn btn-light btn-sm" onClick={() => setMapOpen(true)}>
+              <MapPin size={14} /> Dealer Map ({filtered.filter((u) => u.latitude != null && u.longitude != null).length})
+            </button>
+          </div>
         </div>
 
         <div className="dash-card-body">
@@ -337,6 +294,29 @@ export function UsersPage({ creditOnly = false }) {
               <input className="form-control" placeholder="Search mobile" value={filterMobile} onChange={(e) => setFilterMobile(e.target.value)} />
             </div>
             <div className="form-group">
+              <label className="form-label">State</label>
+              <select
+                className="form-control"
+                value={filterState}
+                onChange={(e) => {
+                  setFilterState(e.target.value);
+                  setFilterDistrict('All');
+                }}
+              >
+                {stateOptions.map((s) => (
+                  <option key={s} value={s}>{s === 'All' ? 'All States' : s}</option>
+                ))}
+              </select>
+            </div>
+            <div className="form-group">
+              <label className="form-label">District</label>
+              <select className="form-control" value={filterDistrict} onChange={(e) => setFilterDistrict(e.target.value)}>
+                {districtOptions.map((d) => (
+                  <option key={d} value={d}>{d === 'All' ? 'All Districts' : d}</option>
+                ))}
+              </select>
+            </div>
+            <div className="form-group">
               <label className="form-label">Status</label>
               <select className="form-control" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
                 <option value="All">All</option>
@@ -344,18 +324,6 @@ export function UsersPage({ creditOnly = false }) {
                 <option value="Inactive">Inactive</option>
               </select>
             </div>
-            {creditOnly && (
-              <>
-                <div className="form-group">
-                  <label className="form-label">Min Credit Limit</label>
-                  <input type="number" className="form-control" value={minLimit} onChange={(e) => setMinLimit(e.target.value)} />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Max Credit Limit</label>
-                  <input type="number" className="form-control" value={maxLimit} onChange={(e) => setMaxLimit(e.target.value)} />
-                </div>
-              </>
-            )}
           </div>
 
           <DataTable columns={columns} data={filtered} initialPageSize={25} />
@@ -366,7 +334,7 @@ export function UsersPage({ creditOnly = false }) {
         <div className="modal-backdrop" onClick={() => setUserModal(false)}>
           <div className="modal-box modal-lg" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h3 className="modal-title">{editing ? 'Edit User' : 'Add New User'}</h3>
+              <h3 className="modal-title">Edit User</h3>
               <button className="btn-icon" onClick={() => setUserModal(false)}>
                 <X size={16} />
               </button>
@@ -406,10 +374,6 @@ export function UsersPage({ creditOnly = false }) {
                     <label className="form-label">Pincode</label>
                     <input className="form-control" value={form.pincode} onChange={(e) => setForm({ ...form, pincode: e.target.value })} />
                   </div>
-                  <div className="form-group">
-                    <label className="form-label">Credit Limit (₹)</label>
-                    <input type="number" className="form-control" value={form.creditLimit} onChange={(e) => setForm({ ...form, creditLimit: e.target.value })} />
-                  </div>
                 </div>
               </div>
               <div className="modal-footer">
@@ -421,29 +385,8 @@ export function UsersPage({ creditOnly = false }) {
         </div>
       )}
 
-      {creditModal && (
-        <div className="modal-backdrop" onClick={() => setCreditModal(null)}>
-          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3 className="modal-title">Assign Credit Limit - {creditModal.name}</h3>
-              <button className="btn-icon" onClick={() => setCreditModal(null)}>
-                <X size={16} />
-              </button>
-            </div>
-            <form onSubmit={handleSaveCreditLimit}>
-              <div className="modal-body">
-                <div className="form-group">
-                  <label className="form-label">Credit Limit (₹)</label>
-                  <input type="number" className="form-control" value={newCreditLimit} onChange={(e) => setNewCreditLimit(e.target.value)} required />
-                </div>
-              </div>
-              <div className="modal-footer">
-                <button type="button" className="btn btn-light" onClick={() => setCreditModal(null)}>Cancel</button>
-                <button type="submit" className="btn btn-green">Update Credit Limit</button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {mapOpen && (
+        <DealerMapModal users={filtered} onClose={() => setMapOpen(false)} />
       )}
 
       {viewUser && (
@@ -460,14 +403,78 @@ export function UsersPage({ creditOnly = false }) {
               <p><strong>Shop Name:</strong> {viewUser.shopName}</p>
               <p><strong>Mobile:</strong> {viewUser.mobile}</p>
               <p><strong>Email:</strong> {viewUser.email || '-'}</p>
+              <p><strong>District / State:</strong> {viewUser.district || viewUser.city || '-'}, {viewUser.state || '-'}</p>
               <p><strong>Address:</strong> {viewUser.address}, {viewUser.city}, {viewUser.state} - {viewUser.pincode}</p>
-              <p><strong>Credit Limit:</strong> {formatCurrency(viewUser.creditLimit)}</p>
-              <p><strong>Used Credit:</strong> {formatCurrency(viewUser.usedCredit)}</p>
-              <p><strong>Advance Balance:</strong> {formatCurrency(viewUser.advanceBalance)}</p>
             </div>
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function DealerMapModal({ users, onClose }) {
+  const mapRef = useRef(null);
+  const pinned = useMemo(
+    () =>
+      users
+        .map((u) => ({
+          ...u,
+          lat: Number(u.latitude),
+          lng: Number(u.longitude),
+        }))
+        .filter((u) => Number.isFinite(u.lat) && Number.isFinite(u.lng) && u.latitude != null && u.longitude != null),
+    [users]
+  );
+
+  useEffect(() => {
+    if (!mapRef.current) return;
+    const center =
+      pinned.length > 0
+        ? [
+            pinned.reduce((s, u) => s + u.lat, 0) / pinned.length,
+            pinned.reduce((s, u) => s + u.lng, 0) / pinned.length,
+          ]
+        : [22.9734, 78.6569];
+    const map = L.map(mapRef.current).setView(center, pinned.length === 1 ? 11 : 5);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors',
+    }).addTo(map);
+
+    pinned.forEach((u) => {
+      const dist = u.district || u.city || '-';
+      const st = u.state || '-';
+      L.circleMarker([u.lat, u.lng], {
+        radius: 8,
+        color: '#004B32',
+        weight: 2,
+        fillColor: '#dc2626',
+        fillOpacity: 0.9,
+      })
+        .addTo(map)
+        .bindPopup(
+          `<strong>${u.name || 'Dealer'}</strong><br/>${u.shopName || ''}<br/>Mobile: ${u.mobile || '-'}<br/>${dist}, ${st}`
+        );
+    });
+
+    return () => map.remove();
+  }, [pinned]);
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-box modal-lg" style={{ maxWidth: 920, width: '94vw' }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h3 className="modal-title">
+            Dealer Coverage Map ({pinned.length} Pinned / {users.length} Filtered Users)
+          </h3>
+          <button className="btn-icon" onClick={onClose}>
+            <X size={16} />
+          </button>
+        </div>
+        <div className="modal-body" style={{ padding: 0 }}>
+          <div ref={mapRef} style={{ width: '100%', height: 480 }} />
+        </div>
+      </div>
     </div>
   );
 }
